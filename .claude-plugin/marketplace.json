@@ -1,0 +1,12 @@
+{
+  "name": "safeship",
+  "description": "Free security checks for apps built with Claude Code",
+  "owner": { "name": "malakasandakalw" },
+  "plugins": [
+    {
+      "name": "safeship",
+      "source": "./plugins/safeship",
+      "description": "Scan any app for leaked secrets, risky code, vulnerable packages and missing permission checks"
+    }
+  ]
+}

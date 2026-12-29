@@ -1,0 +1,210 @@
+"""End-to-end tests. They run the real scanners, so run `safeship.py install` first.
+
+Fake secrets are generated at run time, so this repository never contains one.
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import random
+import string
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).parents[1] / "plugins/safeship/scripts/safeship.py"
+spec = importlib.util.spec_from_file_location("safeship", SCRIPT)
+safeship = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(safeship)
+
+
+def fake_token():
+    return "ghp_" + "".join(random.choices(string.ascii_letters + string.digits, k=36))
+
+
+def git(root, *args, check=True):
+    return subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-C", str(root), *args],
+                          check=check, capture_output=True, text=True)
+
+
+def write(root, name, text):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def cli(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = safeship.main([str(a) for a in args])
+    return code, out.getvalue() + err.getvalue()
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        git(self.root, "init", "-q")
+
+    def commit(self, message="x"):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", message)
+
+    def findings(self):
+        return json.loads((self.root / ".safeship/findings.json").read_text(encoding="utf-8"))["findings"]
+
+
+class VulnerableApp(Project):
+    def test_every_scanner_finds_its_planted_problem(self):
+        old, new, ignored = fake_token(), fake_token(), fake_token()
+        write(self.root, "old.js", f'const t = "{old}";\n')
+        self.commit("add")
+        (self.root / "old.js").unlink()
+        write(self.root, "server.js", "const express = require('express');\nconst cp = require('child_process');\n"
+              "const app = express();\napp.get('/ping', (req, res) => {\n"
+              "  cp.exec('ping ' + req.query.host, (e, out) => res.send(out));\n});\n")
+        write(self.root, ".env", "MODE=demo\n")
+        write(self.root, ".env.example", "MODE=\n")
+        write(self.root, "package.json", '{"name":"a","version":"1.0.0","dependencies":{"lodash":"4.17.15"}}')
+        write(self.root, "package-lock.json", json.dumps({
+            "name": "a", "version": "1.0.0", "lockfileVersion": 3, "packages": {
+                "": {"name": "a", "version": "1.0.0", "dependencies": {"lodash": "4.17.15"}},
+                "node_modules/lodash": {"version": "4.17.15"}}}))
+        self.commit("app")
+        write(self.root, "new.js", f'const t = "{new}";\n')
+        write(self.root, ".gitignore", "local.js\n")
+        write(self.root, "local.js", f'const t = "{ignored}";\n')
+
+        code, output = cli("scan", self.root)
+        self.assertEqual(code, 1, output)
+        found = self.findings()
+        paths = {(f["tool"], f["path"]) for f in found}
+        self.assertIn(("gitleaks", "old.js"), paths, "secret deleted from the code but still in history")
+        self.assertIn(("gitleaks", "new.js"), paths, "secret not committed yet")
+        self.assertNotIn(("gitleaks", "local.js"), paths, "git-ignored file")
+        self.assertIn(("semgrep", "server.js"), paths)
+        self.assertIn(("safeship", ".env"), paths)
+        self.assertNotIn(("safeship", ".env.example"), paths)
+        lodash = [f for f in found if f["tool"] == "osv-scanner"]
+        self.assertEqual(len(lodash), 1)
+        self.assertIn("lodash 4.17.15", lodash[0]["title"])
+        self.assertIn("Upgrade to 4.", lodash[0]["detail"])
+
+        for report in (self.root / ".safeship").iterdir():
+            text = report.read_text(encoding="utf-8")
+            for secret in (old, new, ignored):
+                self.assertNotIn(secret, text)
+        self.assertNotIn(".safeship", git(self.root, "status", "--porcelain").stdout)
+
+        write(self.root, "safeship-ignore.txt", "".join(f"{f['id']}  # test\n" for f in found))
+        code, output = cli("scan", self.root)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.findings(), [])
+
+
+class CleanApp(Project):
+    def test_clean_app_passes(self):
+        write(self.root, "add.py", "def add(a, b):\n    return a + b\n")
+        self.commit()
+        code, output = cli("scan", self.root)
+        self.assertEqual((code, self.findings()), (0, []), output)
+
+    def test_folder_without_git_or_commits(self):
+        write(self.root, "a.js", f'const t = "{fake_token()}";\n')
+        code, output = cli("scan", self.root, "--only", "secrets")
+        self.assertEqual(code, 1, output)
+        with tempfile.TemporaryDirectory() as plain:
+            write(Path(plain), "a.js", f'const t = "{fake_token()}";\n')
+            self.assertEqual(cli("scan", plain, "--only", "secrets")[0], 1)
+
+
+class NoLockfile(Project):
+    def test_unchecked_packages_are_reported(self):
+        deps = '{"dependencies": {"express": "^4.0.0"}}'
+        write(self.root, "web/package.json", deps)
+        write(self.root, "api/pyproject.toml", '[project]\nname = "a"\ndependencies = [\n  "fastapi",\n]\n')
+        write(self.root, "empty/package.json", '{"name": "a", "dependencies": {}}')
+        write(self.root, "mono/package-lock.json", '{"name": "m", "lockfileVersion": 3, "packages": {}}')
+        write(self.root, "mono/packages/ui/package.json", deps)
+        with tempfile.TemporaryDirectory() as plain:
+            write(Path(plain), "package.json", deps)
+            write(Path(plain), "node_modules/x/package.json", deps)
+            found = safeship.unlocked_manifests(Path(plain), False)
+            self.assertEqual([f["path"] for f in found], ["package.json"])
+        code, output = cli("scan", self.root, "--only", "dependencies", "--fail-on", "medium")
+        self.assertEqual(code, 1, output)
+        self.assertEqual({f["path"] for f in self.findings()}, {"web/package.json", "api/pyproject.toml"})
+
+
+class BrokenScanner(Project):
+    def test_missing_scanner_is_not_clean(self):
+        with tempfile.TemporaryDirectory() as empty, mock.patch.object(safeship, "HOME", Path(empty)):
+            code, output = cli("scan", self.root)
+        self.assertEqual(code, 2)
+        self.assertEqual(output.count("FAILED"), 3)
+        self.assertIn("INCOMPLETE", output)
+
+    def test_crashing_scanner_is_not_clean(self):
+        crashed = subprocess.CompletedProcess([], 7, "", "boom")
+        real = safeship.run
+        with mock.patch.object(safeship, "run", lambda cmd, **k: real(cmd, **k) if cmd[0] == "git" else crashed):
+            code, output = cli("scan", self.root)
+        self.assertEqual(code, 2)
+        self.assertEqual(output.count("FAILED"), 3)
+
+    def test_ignore_without_reason_is_rejected(self):
+        write(self.root, "safeship-ignore.txt", "0123456789ab\n")
+        code, output = cli("scan", self.root)
+        self.assertEqual(code, 2)
+        self.assertIn("reason", output)
+
+    def test_wrong_checksum_is_rejected(self):
+        with mock.patch.object(safeship.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"tampered")):
+            with self.assertRaisesRegex(safeship.ScanError, "checksum mismatch"):
+                safeship.download("https://example.com/x", "0" * 64)
+
+
+class Init(Project):
+    def test_hook_blocks_secrets_and_allows_normal_commits(self):
+        self.assertEqual(cli("init", self.root)[0], 0)
+        write(self.root, "ok.js", "const a = 1;\n")
+        self.commit("the hook lets normal code and the kit's own files through")
+        token = fake_token()
+        write(self.root, "bad.js", f'const t = "{token}";\n')
+        git(self.root, "add", "-A")
+        blocked = git(self.root, "commit", "-qm", "bad", check=False)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertNotIn(token, blocked.stdout + blocked.stderr)
+        self.assertEqual(git(self.root, "log", "--format=%s").stdout.count("\n"), 1)
+
+    def test_existing_files_are_kept(self):
+        write(self.root, ".git/hooks/pre-commit", "#!/bin/sh\necho mine\n")
+        write(self.root, ".github/workflows/safeship.yml", "mine\n")
+        _, output = cli("init", self.root)
+        self.assertEqual(output.count("SKIPPED"), 2)
+        self.assertIn("mine", (self.root / ".git/hooks/pre-commit").read_text())
+        self.assertEqual((self.root / ".github/workflows/safeship.yml").read_text(), "mine\n")
+
+    def test_husky_is_respected(self):
+        git(self.root, "config", "core.hooksPath", ".husky")
+        _, output = cli("init", self.root, "--no-ci")
+        self.assertIn("husky", output)
+        self.assertFalse((self.root / ".git/hooks/pre-commit").exists())
+
+
+class Versions(unittest.TestCase):
+    def test_lowest_version_that_fixes_everything(self):
+        def vuln(*fixes):
+            return {"affected": [{"package": {"name": "p"}, "ranges": [{"type": "SEMVER", "events": [{"fixed": f}]} for f in fixes]}]}
+        package = {"name": "p", "version": "2.1.0"}
+        self.assertEqual(safeship.fixed_version(package, [vuln("1.9.9", "2.2.0"), vuln("2.10.0", "3.0.0")]), "2.10.0")
+        self.assertIsNone(safeship.fixed_version(package, [vuln("2.2.0"), vuln()]))
+
+
+if __name__ == "__main__":
+    unittest.main()
