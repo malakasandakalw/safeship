@@ -6,7 +6,7 @@
     {
       "name": "safeship",
       "source": "./plugins/safeship",
-      "description": "Scan any app for leaked secrets, risky code, vulnerable packages and missing permission checks"
+      "description": "Check any app for leaked secrets, risky code, vulnerable packages, missing permission checks, business logic abuse and unsafe live settings"
     }
   ]
 }

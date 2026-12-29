@@ -12,7 +12,9 @@ import string
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -68,6 +70,7 @@ class VulnerableApp(Project):
         write(self.root, "server.js", "const express = require('express');\nconst cp = require('child_process');\n"
               "const app = express();\napp.get('/ping', (req, res) => {\n"
               "  cp.exec('ping ' + req.query.host, (e, out) => res.send(out));\n});\n")
+        write(self.root, "Dockerfile", 'FROM node:22\nCOPY . .\nCMD ["node", "server.js"]\n')
         write(self.root, ".env", "MODE=demo\n")
         write(self.root, ".env.example", "MODE=\n")
         write(self.root, "package.json", '{"name":"a","version":"1.0.0","dependencies":{"lodash":"4.17.15"}}')
@@ -89,6 +92,7 @@ class VulnerableApp(Project):
         self.assertNotIn(("gitleaks", "local.js"), paths, "git-ignored file")
         self.assertIn(("semgrep", "server.js"), paths)
         self.assertIn(("safeship", ".env"), paths)
+        self.assertIn(("trivy", "Dockerfile"), paths, "container runs as root")
         self.assertNotIn(("safeship", ".env.example"), paths)
         lodash = [f for f in found if f["tool"] == "osv-scanner"]
         self.assertEqual(len(lodash), 1)
@@ -146,7 +150,7 @@ class BrokenScanner(Project):
         with tempfile.TemporaryDirectory() as empty, mock.patch.object(safeship, "HOME", Path(empty)):
             code, output = cli("scan", self.root)
         self.assertEqual(code, 2)
-        self.assertEqual(output.count("FAILED"), 3)
+        self.assertEqual(output.count("FAILED"), 4)
         self.assertIn("INCOMPLETE", output)
 
     def test_crashing_scanner_is_not_clean(self):
@@ -155,7 +159,7 @@ class BrokenScanner(Project):
         with mock.patch.object(safeship, "run", lambda cmd, **k: real(cmd, **k) if cmd[0] == "git" else crashed):
             code, output = cli("scan", self.root)
         self.assertEqual(code, 2)
-        self.assertEqual(output.count("FAILED"), 3)
+        self.assertEqual(output.count("FAILED"), 4)
 
     def test_ignore_without_reason_is_rejected(self):
         write(self.root, "safeship-ignore.txt", "0123456789ab\n")
@@ -167,6 +171,83 @@ class BrokenScanner(Project):
         with mock.patch.object(safeship.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"tampered")):
             with self.assertRaisesRegex(safeship.ScanError, "checksum mismatch"):
                 safeship.download("https://example.com/x", "0" * 64)
+
+
+class FakeSite(BaseHTTPRequestHandler):
+    """careless=True leaks .env and trusts every origin; otherwise unknown paths get the app's HTML page."""
+    careless = True
+
+    def do_GET(self):
+        leak = self.careless and self.path == "/.env"
+        self.send_response(200)
+        if self.careless and self.headers.get("Origin"):
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+            self.send_header("Access-Control-Allow-Credentials", "true")
+        self.end_headers()
+        self.wfile.write(b"DB_PASSWORD=x\n" if leak else b"<html>app</html>")
+
+    def log_message(self, *_args):
+        pass
+
+
+class Live(Project):
+    def serve(self, careless):
+        handler = type("Handler", (FakeSite,), {"careless": careless})
+        server = HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def test_exposed_file_and_open_cors(self):
+        rules = {f["rule"]: f["severity"] for f in safeship.check_exposure(self.serve(True), {})}
+        self.assertEqual(rules, {"exposed-file": "critical", "cors-any-origin": "high"})
+        self.assertEqual(safeship.check_exposure(self.serve(False), {}), [])
+
+    def test_other_computers_need_explicit_permission(self):
+        for url in ("https://example.com", "http://192.168.1.5", "http://localhost.example.com", "http://127.0.0.1@example.com"):
+            with mock.patch.object(safeship, "fetch", side_effect=AssertionError("sent a request")):
+                code, output = cli("live", url)
+            self.assertEqual(code, 2, url)
+            self.assertIn("--allow-host", output)
+
+    def test_openapi_on_another_site_is_rejected(self):
+        code, output = cli("live", "http://localhost:1", "--openapi", "https://example.com/openapi.json")
+        self.assertEqual(code, 2)
+        self.assertIn("same site", output)
+
+    def test_broken_zap_is_not_clean(self):
+        url = self.serve(False)
+        crashed = subprocess.CompletedProcess([], 1, "", "docker: cannot connect")
+        real = safeship.run
+        ports = []
+
+        def fake_run(cmd, **kwargs):
+            if cmd[0] != "docker":
+                return real(cmd, **kwargs)
+            ports.append(cmd[cmd.index("-port") + 1])
+            self.assertIn("--memory", cmd)
+            return crashed
+
+        with mock.patch.object(safeship, "free_memory_gb", lambda: 8), mock.patch.object(safeship, "run", fake_run), mock.patch.object(safeship.shutil, "which", lambda _name: "docker"):
+            code, output = cli("live", url, "--out", self.root / "report")
+        self.assertEqual(code, 2)
+        self.assertIn("INCOMPLETE", output)
+        self.assertNotEqual(ports, [8080], "8080 is often in use")
+
+    def test_zap_does_not_start_when_memory_is_low(self):
+        with mock.patch.object(safeship, "free_memory_gb", lambda: 2.0), \
+                mock.patch.object(safeship.shutil, "which", lambda _name: "docker"), \
+                mock.patch.object(safeship, "run", side_effect=AssertionError("started a container")):
+            with self.assertRaisesRegex(safeship.ScanError, "memory"):
+                safeship.check_zap("http://localhost:1", {}, True, 5, None)
+
+    def test_read_only_plan_sends_no_attacks(self):
+        jobs = {j["type"]: j for j in safeship.zap_plan("http://localhost:1", {}, False, 5, "http://localhost:1/openapi.json")["jobs"]}
+        self.assertFalse({"activeScan", "spiderAjax", "openapi"} & set(jobs))
+        self.assertIs(jobs["spider"]["parameters"]["postForm"], False)
+        active = {j["type"] for j in safeship.zap_plan("http://localhost:1", {}, True, 5, None)["jobs"]}
+        self.assertIn("activeScan", active)
 
 
 class Init(Project):
