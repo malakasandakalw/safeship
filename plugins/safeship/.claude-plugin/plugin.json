@@ -1,6 +1,6 @@
 {
   "name": "safeship",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check any app for leaked secrets, risky code, vulnerable packages, missing permission checks, business logic abuse and unsafe live settings",
   "author": { "name": "malakasandakalw" },
   "repository": "https://github.com/malakasandakalw/safeship",

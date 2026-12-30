@@ -5,6 +5,7 @@
   doctor    show what is installed
   scan      scan a project's files, write .safeship/report.md and findings.json
   live      check a running local or staging site, write .safeship/live-report.md
+  coverage  show which OWASP ASVS Level 1 requirements were checked, and which were not
   init      add a pre-commit secret check and a GitHub Actions workflow
 
 Exit codes of scan and live: 0 = nothing at or above --fail-on, 1 = findings,
@@ -708,6 +709,83 @@ def cmd_live(args) -> int:
     return code
 
 
+# ---------------------------------------------------------------- coverage
+
+CHECKLIST = Path(__file__).resolve().parents[1] / "data" / "asvs-level1.json"
+VERDICTS = {"fail": "Problem found", "not_checked": "Not checked", "needs_human": "Needs a person", "pass": "Looks fine",
+            "not_applicable": "Does not apply"}
+
+
+def judge(item: dict, answer: dict, root: Path) -> tuple[str, str]:
+    """Return (verdict, note). A claim without evidence that can be opened becomes "not checked"."""
+    verdict, evidence = answer.get("verdict", "not_checked"), str(answer.get("evidence") or "").strip()
+    if verdict not in VERDICTS:
+        raise ScanError(f"{item['id']}: verdict must be one of {', '.join(VERDICTS)}")
+    if verdict in ("not_checked", "needs_human"):
+        return verdict, evidence
+    if not evidence:
+        return "not_checked", f"claimed '{verdict}' without evidence"
+    if verdict == "not_applicable":
+        return verdict, evidence
+    if item["kind"] == "site" and verdict == "pass" and not re.search(r"https://[^\s/]+", evidence):
+        return "needs_human", "only the published https site can show this"
+    if item["kind"] == "site" and re.search(r"https?://[^\s/]+", evidence):
+        return verdict, evidence
+    for name, line in re.findall(r"([\w./\[\]()@-]+\.\w+|[\w./-]*Dockerfile):(\d+)", evidence):
+        path = (root / name).resolve()
+        if path.is_relative_to(root) and path.is_file():
+            if 1 <= int(line) <= len(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+                return verdict, evidence
+    return "not_checked", f"claimed '{verdict}', but the evidence names no existing file and line: {evidence}"
+
+
+def cmd_coverage(args) -> int:
+    try:
+        checklist = json.loads(CHECKLIST.read_text(encoding="utf-8"))
+    except OSError:
+        raise ScanError("the checklist is missing. Run this command from the installed plugin")
+    items, root = checklist["requirements"], Path(args.path).resolve()
+    root = git_root(root) or root
+    out = Path(args.out).resolve() if args.out else root / ".safeship"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / ".gitignore").write_text("*\n")
+    if not args.answers:
+        path = out / "coverage-answers.json"
+        path.write_text(json.dumps({i["id"]: {"requirement": i["text"], "kind": i["kind"], "verdict": "not_checked", "evidence": ""}
+                                    for i in items}, indent=1), encoding="utf-8")
+        print(f"Fill in: {path}")
+        return 0
+    try:
+        answers = json.loads(Path(args.answers).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ScanError(f"cannot read the answers: {error}")
+    unknown = set(answers) - {i["id"] for i in items}
+    if unknown:
+        raise ScanError(f"unknown requirements: {', '.join(sorted(unknown))}")
+    results = [(i, *judge(i, answers.get(i["id"], {}), root)) for i in items]
+    count = {v: sum(r[1] == v for r in results) for v in VERDICTS}
+    text = ["# Security coverage", "", "Measured against OWASP ASVS 5.0 Level 1, the minimum for any web app.", "",
+            "| Result | Requirements |", "| --- | --- |", *(f"| {VERDICTS[v]} | {n} |" for v, n in count.items()), "",
+            "\"Looks fine\" means that someone read the code named as evidence. It is not proof. Most apps should aim for Level 2,",
+            "which has many more requirements, and apps with payments or private data also need a professional test.", ""]
+    for verdict, label in VERDICTS.items():
+        group = [r for r in results if r[1] == verdict]
+        if group:
+            text += [f"## {label} ({len(group)})", "", "| ID | Requirement | Evidence or reason |", "| --- | --- | --- |"]
+            text += [f"| {i['id']} | {i['text']} | {' '.join(note.split()).replace('|', '/') or '-'} |" for i, _, note in group] + [""]
+    text += [f"Checklist: {checklist['source']} {checklist['license']}", ""]
+    (out / "coverage.md").write_text("\n".join(text), encoding="utf-8")
+    print("\n".join(f"{VERDICTS[v]:15} {n}" for v, n in count.items()))
+    for i, verdict, note in results:
+        if note.startswith("claimed"):
+            print(f"  {i['id']} counted as not checked: {note}")
+    print(f"Report: {out / 'coverage.md'}")
+    if count["not_checked"]:
+        print("INCOMPLETE: some requirements were not checked, so this is not a clean result.")
+        return 2
+    return int(count["fail"] > 0)
+
+
 # ---------------------------------------------------------------- init
 
 PRE_COMMIT = """#!/bin/sh
@@ -800,6 +878,11 @@ def main(argv=None) -> int:
     live.add_argument("--fail-on", choices=SEVERITIES, default="high")
     live.add_argument("--out", help="report folder (default: .safeship in the current project)")
     live.set_defaults(run=cmd_live)
+    coverage = commands.add_parser("coverage")
+    coverage.add_argument("path", nargs="?", default=".")
+    coverage.add_argument("--answers", help="filled-in answers file; without it, an empty one is created")
+    coverage.add_argument("--out", help="report folder (default: .safeship in the project)")
+    coverage.set_defaults(run=cmd_coverage)
     init = commands.add_parser("init")
     init.add_argument("path", nargs="?", default=".")
     init.add_argument("--no-ci", action="store_true", help="only add the pre-commit hook")

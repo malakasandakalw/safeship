@@ -1,0 +1,426 @@
+{
+ "source": "OWASP Application Security Verification Standard 5.0, Level 1, shortened into plain language. https://github.com/OWASP/ASVS",
+ "license": "This file is adapted from OWASP ASVS and shared under CC BY-SA 4.0. https://creativecommons.org/licenses/by-sa/4.0/",
+ "requirements": [
+  {
+   "id": "1.2.1",
+   "area": "Injection and output",
+   "text": "Text put into HTML, attributes, CSS or headers is escaped for that place",
+   "kind": "code"
+  },
+  {
+   "id": "1.2.2",
+   "area": "Injection and output",
+   "text": "Data put into links is encoded, and only safe link types such as https are allowed",
+   "kind": "code"
+  },
+  {
+   "id": "1.2.3",
+   "area": "Injection and output",
+   "text": "Data put into JavaScript or JSON is escaped",
+   "kind": "code"
+  },
+  {
+   "id": "1.2.4",
+   "area": "Injection and output",
+   "text": "Database queries use parameters or a safe ORM, never text joined together",
+   "kind": "code"
+  },
+  {
+   "id": "1.2.5",
+   "area": "Injection and output",
+   "text": "User input cannot become part of a system command",
+   "kind": "code"
+  },
+  {
+   "id": "1.3.1",
+   "area": "Injection and output",
+   "text": "HTML written by users is cleaned with a well-known library",
+   "kind": "code"
+  },
+  {
+   "id": "1.3.2",
+   "area": "Injection and output",
+   "text": "User input never reaches eval or similar features",
+   "kind": "code"
+  },
+  {
+   "id": "1.5.1",
+   "area": "Injection and output",
+   "text": "XML parsers do not load external files or entities",
+   "kind": "code"
+  },
+  {
+   "id": "2.1.1",
+   "area": "Input and business rules",
+   "text": "The expected format of each input is written down",
+   "kind": "team"
+  },
+  {
+   "id": "2.2.1",
+   "area": "Input and business rules",
+   "text": "Input that affects security or money is checked against allowed values and ranges",
+   "kind": "code"
+  },
+  {
+   "id": "2.2.2",
+   "area": "Input and business rules",
+   "text": "Input is checked on the server, not only in the browser",
+   "kind": "code"
+  },
+  {
+   "id": "2.3.1",
+   "area": "Input and business rules",
+   "text": "Users cannot skip or reorder steps in a process",
+   "kind": "code"
+  },
+  {
+   "id": "3.2.1",
+   "area": "Browser protection",
+   "text": "API answers and uploaded files cannot be opened as a web page on your domain",
+   "kind": "code"
+  },
+  {
+   "id": "3.2.2",
+   "area": "Browser protection",
+   "text": "Text is shown as text, not as HTML",
+   "kind": "code"
+  },
+  {
+   "id": "3.3.1",
+   "area": "Browser protection",
+   "text": "Cookies are Secure and use the __Host- or __Secure- name prefix",
+   "kind": "code"
+  },
+  {
+   "id": "3.4.1",
+   "area": "Browser protection",
+   "text": "The site sends a Strict-Transport-Security header of at least one year",
+   "kind": "site"
+  },
+  {
+   "id": "3.4.2",
+   "area": "Browser protection",
+   "text": "Only your own domains are allowed by CORS",
+   "kind": "code"
+  },
+  {
+   "id": "3.5.1",
+   "area": "Browser protection",
+   "text": "Other websites cannot make a logged-in user's browser perform actions (CSRF)",
+   "kind": "code"
+  },
+  {
+   "id": "3.5.2",
+   "area": "Browser protection",
+   "text": "Those protections cannot be avoided with a simple form or content type",
+   "kind": "code"
+  },
+  {
+   "id": "3.5.3",
+   "area": "Browser protection",
+   "text": "Actions that change something never use GET",
+   "kind": "code"
+  },
+  {
+   "id": "4.1.1",
+   "area": "API",
+   "text": "Each answer has the correct Content-Type",
+   "kind": "code"
+  },
+  {
+   "id": "4.4.1",
+   "area": "API",
+   "text": "WebSockets use an encrypted connection",
+   "kind": "site"
+  },
+  {
+   "id": "5.2.1",
+   "area": "File uploads",
+   "text": "Uploads have a size limit the server can handle",
+   "kind": "code"
+  },
+  {
+   "id": "5.2.2",
+   "area": "File uploads",
+   "text": "The file extension is allowed and the content really matches it",
+   "kind": "code"
+  },
+  {
+   "id": "5.3.1",
+   "area": "File uploads",
+   "text": "Uploaded files can never run as code on the server",
+   "kind": "code"
+  },
+  {
+   "id": "5.3.2",
+   "area": "File uploads",
+   "text": "The server chooses file names and paths, not the user",
+   "kind": "code"
+  },
+  {
+   "id": "6.1.1",
+   "area": "Passwords and login",
+   "text": "The limits against password guessing are written down",
+   "kind": "team"
+  },
+  {
+   "id": "6.2.1",
+   "area": "Passwords and login",
+   "text": "Passwords have at least 8 characters",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.2",
+   "area": "Passwords and login",
+   "text": "Users can change their password",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.3",
+   "area": "Passwords and login",
+   "text": "Changing a password needs the current one",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.4",
+   "area": "Passwords and login",
+   "text": "Very common passwords are refused",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.5",
+   "area": "Passwords and login",
+   "text": "Any characters are allowed in passwords, with no forced mix",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.6",
+   "area": "Passwords and login",
+   "text": "Password fields hide what is typed",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.7",
+   "area": "Passwords and login",
+   "text": "Pasting and password managers work",
+   "kind": "code"
+  },
+  {
+   "id": "6.2.8",
+   "area": "Passwords and login",
+   "text": "Passwords are checked exactly as typed, never cut or changed",
+   "kind": "code"
+  },
+  {
+   "id": "6.3.1",
+   "area": "Passwords and login",
+   "text": "Repeated login attempts are limited",
+   "kind": "code"
+  },
+  {
+   "id": "6.3.2",
+   "area": "Passwords and login",
+   "text": "There are no default accounts such as admin",
+   "kind": "code"
+  },
+  {
+   "id": "6.4.1",
+   "area": "Passwords and login",
+   "text": "First passwords and activation codes are random and expire",
+   "kind": "code"
+  },
+  {
+   "id": "6.4.2",
+   "area": "Passwords and login",
+   "text": "There are no password hints or secret questions",
+   "kind": "code"
+  },
+  {
+   "id": "7.2.1",
+   "area": "Sessions",
+   "text": "Sessions are checked on the server",
+   "kind": "code"
+  },
+  {
+   "id": "7.2.2",
+   "area": "Sessions",
+   "text": "Each session gets its own token, not a fixed key",
+   "kind": "code"
+  },
+  {
+   "id": "7.2.3",
+   "area": "Sessions",
+   "text": "Session tokens are random and long enough",
+   "kind": "code"
+  },
+  {
+   "id": "7.2.4",
+   "area": "Sessions",
+   "text": "Logging in creates a new session and ends the old one",
+   "kind": "code"
+  },
+  {
+   "id": "7.4.1",
+   "area": "Sessions",
+   "text": "Logging out makes the session unusable",
+   "kind": "code"
+  },
+  {
+   "id": "7.4.2",
+   "area": "Sessions",
+   "text": "Disabling or deleting an account ends its sessions",
+   "kind": "code"
+  },
+  {
+   "id": "8.1.1",
+   "area": "Permissions",
+   "text": "Who may do what is written down",
+   "kind": "team"
+  },
+  {
+   "id": "8.2.1",
+   "area": "Permissions",
+   "text": "Each action is limited to the roles allowed to use it",
+   "kind": "code"
+  },
+  {
+   "id": "8.2.2",
+   "area": "Permissions",
+   "text": "Users can reach only their own data",
+   "kind": "code"
+  },
+  {
+   "id": "8.3.1",
+   "area": "Permissions",
+   "text": "Permissions are decided on the server",
+   "kind": "code"
+  },
+  {
+   "id": "9.1.1",
+   "area": "Signed tokens such as JWT",
+   "text": "The signature is checked before the token is trusted",
+   "kind": "code"
+  },
+  {
+   "id": "9.1.2",
+   "area": "Signed tokens such as JWT",
+   "text": "Only chosen algorithms are accepted, and never \"none\"",
+   "kind": "code"
+  },
+  {
+   "id": "9.1.3",
+   "area": "Signed tokens such as JWT",
+   "text": "Keys come only from trusted places, not from the token itself",
+   "kind": "code"
+  },
+  {
+   "id": "9.2.1",
+   "area": "Signed tokens such as JWT",
+   "text": "Expired tokens are refused",
+   "kind": "code"
+  },
+  {
+   "id": "10.4.1",
+   "area": "Your own OAuth login server",
+   "text": "Redirect addresses must match a registered address exactly",
+   "kind": "code"
+  },
+  {
+   "id": "10.4.2",
+   "area": "Your own OAuth login server",
+   "text": "A login code works only once",
+   "kind": "code"
+  },
+  {
+   "id": "10.4.3",
+   "area": "Your own OAuth login server",
+   "text": "Login codes expire within 10 minutes",
+   "kind": "code"
+  },
+  {
+   "id": "10.4.4",
+   "area": "Your own OAuth login server",
+   "text": "Old login flows (implicit and password) are off",
+   "kind": "code"
+  },
+  {
+   "id": "10.4.5",
+   "area": "Your own OAuth login server",
+   "text": "Refresh tokens are protected against reuse",
+   "kind": "code"
+  },
+  {
+   "id": "11.3.1",
+   "area": "Encryption",
+   "text": "Weak encryption modes such as ECB are not used",
+   "kind": "code"
+  },
+  {
+   "id": "11.3.2",
+   "area": "Encryption",
+   "text": "Only approved encryption such as AES-GCM is used",
+   "kind": "code"
+  },
+  {
+   "id": "11.4.1",
+   "area": "Encryption",
+   "text": "Broken hash functions such as MD5 are not used",
+   "kind": "code"
+  },
+  {
+   "id": "12.1.1",
+   "area": "Encryption",
+   "text": "Only TLS 1.2 and 1.3 are enabled",
+   "kind": "site"
+  },
+  {
+   "id": "12.2.1",
+   "area": "Encryption",
+   "text": "All traffic uses HTTPS",
+   "kind": "site"
+  },
+  {
+   "id": "12.2.2",
+   "area": "Encryption",
+   "text": "The site has a publicly trusted certificate",
+   "kind": "site"
+  },
+  {
+   "id": "13.4.1",
+   "area": "Setup, data and packages",
+   "text": "The .git folder cannot be downloaded",
+   "kind": "code"
+  },
+  {
+   "id": "14.2.1",
+   "area": "Setup, data and packages",
+   "text": "Secrets and tokens never appear in web addresses",
+   "kind": "code"
+  },
+  {
+   "id": "14.3.1",
+   "area": "Setup, data and packages",
+   "text": "Private data is cleared from the browser after logout",
+   "kind": "code"
+  },
+  {
+   "id": "15.1.1",
+   "area": "Setup, data and packages",
+   "text": "How fast vulnerable packages get updated is written down",
+   "kind": "team"
+  },
+  {
+   "id": "15.2.1",
+   "area": "Setup, data and packages",
+   "text": "No package is past that time limit",
+   "kind": "code"
+  },
+  {
+   "id": "15.3.1",
+   "area": "Setup, data and packages",
+   "text": "API answers contain only the fields the user should see",
+   "kind": "code"
+  }
+ ]
+}

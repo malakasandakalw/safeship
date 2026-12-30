@@ -250,6 +250,40 @@ class Live(Project):
         self.assertIn("activeScan", active)
 
 
+class Coverage(Project):
+    def answers(self, **changes):
+        write(self.root, "app.py", "one\ntwo\n")
+        items = json.loads(safeship.CHECKLIST.read_text(encoding="utf-8"))["requirements"]
+        data = {i["id"]: {"verdict": "not_applicable", "evidence": "no such feature"} for i in items}
+        data.update({key.replace("_", "."): value for key, value in changes.items()})
+        write(self.root, "answers.json", json.dumps(data))
+        code, output = cli("coverage", self.root, "--answers", self.root / "answers.json")
+        return code, output, (self.root / ".safeship/coverage.md").read_text(encoding="utf-8")
+
+    def test_new_answers_file_claims_nothing(self):
+        self.assertEqual(cli("coverage", self.root)[0], 0)
+        path = self.root / ".safeship/coverage-answers.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((len(data), {a["verdict"] for a in data.values()}), (70, {"not_checked"}))
+        self.assertEqual(cli("coverage", self.root, "--answers", path)[0], 2)
+
+    def test_claims_need_evidence_that_exists(self):
+        for evidence in ("", "looks good", "app.py:99", "missing.py:1", "../../etc/passwd:1"):
+            code, output, _ = self.answers(**{"1_2_4": {"verdict": "pass", "evidence": evidence}})
+            self.assertEqual(code, 2, evidence)
+            self.assertIn("1.2.4 counted as not checked", output)
+        self.assertEqual(self.answers(**{"1_2_4": {"verdict": "pass", "evidence": "app.py:2 uses parameters"}})[0], 0)
+
+    def test_https_cannot_pass_from_reading_code(self):
+        _, _, report = self.answers(**{"12_1_1": {"verdict": "pass", "evidence": "app.py:1"}})
+        self.assertIn("Needs a person (1)", report)
+
+    def test_failures_and_mistakes(self):
+        self.assertEqual(self.answers(**{"8_2_2": {"verdict": "fail", "evidence": "app.py:1 no owner check"}})[0], 1)
+        self.assertEqual(self.answers(**{"8_2_2": {"verdict": "perfect"}})[0], 2)
+        self.assertEqual(self.answers(**{"99_1": {"verdict": "pass", "evidence": "app.py:1"}})[0], 2)
+
+
 class Init(Project):
     def test_hook_blocks_secrets_and_allows_normal_commits(self):
         self.assertEqual(cli("init", self.root)[0], 0)

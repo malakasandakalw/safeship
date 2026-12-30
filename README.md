@@ -29,10 +29,11 @@ You need Python 3.10+ and Git. The first scan downloads the scanners into `~/.sa
 | `/safeship:access-check` | Checks every route for missing login and ownership checks, and can prove problems with two test users | Your normal plan |
 | `/safeship:logic-check` | Looks for ways to cheat: changed prices, reused coupons, repeated refunds, race conditions, missing limits | Your normal plan |
 | `/safeship:live-check` | Checks a running **local or staging** site for weak headers and cookies, open CORS, exposed files, and API endpoints that crash or skip login | Free; Claude's review uses your normal plan |
+| `/safeship:coverage` | Goes through the 70 basic requirements of OWASP ASVS Level 1 and shows what looks fine, what fails and what nobody has checked | Your normal plan |
 | `/safeship:setup` | Adds a pre-commit secret check and a GitHub Actions scan to a project | Free |
 | `/safeship:pentest` | Attacks a **local or staging** copy with Shannon, an AI pentester | About $25 to $75 of AI usage per run reported by users, or your Claude plan's limits |
 
-A good routine: `setup` when you start a project, `scan`, `access-check` and `logic-check` before each release, and `live-check` and `pentest` on staging before a public launch.
+A good routine: `setup` when you start a project, `scan`, `access-check` and `logic-check` before each release, and `live-check` and `pentest` on staging before a public launch. Finish with `coverage` to see what is still unchecked.
 
 ## What it uses
 
@@ -96,4 +97,4 @@ python3 plugins/safeship/scripts/safeship.py install
 cd tests && python3 -m unittest -v
 ```
 
-MIT licensed.
+MIT licensed, except `plugins/safeship/data/asvs-level1.json`, which is adapted from [OWASP ASVS](https://github.com/OWASP/ASVS) and shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
